@@ -1,2 +1,1 @@
-// Adresse HTTPS du service de l’établissement, terminée par /bilans.
-window.BILANS_URL = "";
+window.BILANS_URL = "https://oepre-reception-delf.upe2a-blaise-pascal-forbach.workers.dev/bilans";
