@@ -511,6 +511,52 @@ const matchingPractice = (level, skill) => {
   return examples[skill];
 };
 
+function transmission(attempt) {
+  if (!window.BILANS_URL) return "";
+  return `<section class="sheet"><h2>Partager mon bilan avec l’atelier</h2>
+    ${attempt.sent ? "<p>Ton bilan a été reçu par l’équipe.</p>" : `<form id="transmettre-bilan">
+      <p>L’équipe recevra ton niveau, le numéro du sujet et tes scores par compétence. Tu peux aussi garder ton bilan sur ce téléphone.</p>
+      <label for="code-atelier">Code personnel donné par l’atelier</label>
+      <input id="code-atelier" name="code" required maxlength="12" minlength="12" autocapitalize="none" spellcheck="false">
+      <button type="submit">Envoyer mon bilan à l’atelier</button>
+      <p role="status"></p></form>`}</section>`;
+}
+
+document.addEventListener("submit", async event => {
+  const form = event.target;
+  if (form.id !== "transmettre-bilan") return;
+  event.preventDefault();
+  const attempt = testAttempt();
+  if (!attempt?.finished || attempt.sent) return;
+  const button = form.querySelector("button");
+  const status = form.querySelector('[role="status"]');
+  button.disabled = true;
+  status.textContent = "Envoi en cours…";
+  try {
+    attempt.receiptId ??= crypto.randomUUID();
+    save();
+    const response = await fetch(window.BILANS_URL, {
+      method: "POST", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(15000),
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({code: form.elements.code.value.trim().toLowerCase(), tentative: attempt.receiptId,
+        niveau: testLevel, sujet: testSubject.id,
+        competences: assessment(attempt.answers).skills.map(skill => [skill.correct, skill.count])})
+    });
+    if (response.status !== 204) {
+      status.textContent = [400, 403].includes(response.status) ? "Vérifie ton code personnel puis réessaie." : "Envoi non confirmé. Tu peux réessayer.";
+      return;
+    }
+    attempt.sent = true;
+    save();
+    form.elements.code.value = "";
+    status.textContent = "Ton bilan a été reçu par l’équipe.";
+  } catch {
+    status.textContent = "Envoi non confirmé. Vérifie ta connexion puis réessaie.";
+  } finally {
+    button.disabled = Boolean(attempt.sent);
+  }
+});
+
 function result() {
   const attempt = testAttempt();
   const answers = attempt.answers;
@@ -532,6 +578,7 @@ function result() {
       ${heading(title, intro)}
       <p>Score · ${formatScore(correct)} sur ${total}</p>
     </section>
+    ${transmission(attempt)}
     <section class="sheet">
       <h2>Mes acquis observés</h2>
       ${skillRows(skills.filter(skill => skill.correct === skill.count), "Aucune compétence n’a été réussie dans toutes les tâches où elle était observée. Commence par une lecture de ce niveau avec aide.", false)}
