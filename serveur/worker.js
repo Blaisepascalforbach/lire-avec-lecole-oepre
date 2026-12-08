@@ -50,6 +50,13 @@ export default {
       const clean = value => typeof value === "string" ? value.trim().normalize("NFC") : "";
       const prenom = clean(data.prenom);
       const nom = clean(data.nom);
+      if (data.atelier !== undefined) {
+        if (!env.CODE_ATELIER || data.atelier !== env.CODE_ATELIER) return reply(403);
+        if (!prenom || !nom || prenom.length > 80 || nom.length > 80 ||
+            /[\x00-\x1f\x7f]/.test(prenom + nom)) return reply(422);
+        statements.push(env.DB.prepare("INSERT INTO parents(code_hash,alias) VALUES(?,?) ON CONFLICT(code_hash) DO NOTHING")
+          .bind(hash, "OEPREB1B2-" + hash));
+      }
       if (prenom && nom && prenom.length <= 80 && nom.length <= 80 &&
           !/[\\x00-\\x1f\\x7f]/.test(prenom + nom)) {
         statements.push(env.DB.prepare("INSERT INTO identites(parent,prenom,nom) SELECT code_hash,?,? FROM parents WHERE code_hash=? ON CONFLICT(parent) DO NOTHING").bind(prenom, nom, hash));
