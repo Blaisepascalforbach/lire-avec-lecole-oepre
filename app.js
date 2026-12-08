@@ -518,6 +518,13 @@ function transmission(attempt) {
       <p>L’équipe recevra ton niveau, le numéro du sujet et tes scores par compétence. Tu peux aussi garder ton bilan sur ce téléphone.</p>
       <label for="code-atelier">Code personnel donné par l’atelier</label>
       <input id="code-atelier" name="code" required maxlength="12" minlength="12" autocapitalize="none" spellcheck="false">
+      <fieldset id="identite-atelier" hidden disabled>
+        <legend>Pour suivre tes progrès, indique ton prénom et ton nom.</legend>
+        <label for="prenom-atelier">Prénom</label>
+        <input id="prenom-atelier" name="prenom" autocomplete="given-name" maxlength="80" required>
+        <label for="nom-atelier">Nom</label>
+        <input id="nom-atelier" name="nom" autocomplete="family-name" maxlength="80" required>
+      </fieldset>
       <button type="submit">Envoyer mon bilan à l’atelier</button>
       <p role="status"></p></form>`}</section>`;
 }
@@ -535,20 +542,31 @@ document.addEventListener("submit", async event => {
   try {
     attempt.receiptId ??= crypto.randomUUID();
     save();
-    const response = await fetch(window.BILANS_URL, {
+    const identity = form.querySelector("#identite-atelier");
+    const response = await fetch(window.BILANS_URL + "/identifie", {
       method: "POST", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(15000),
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({code: form.elements.code.value.trim().toLowerCase(), tentative: attempt.receiptId,
+        ...(identity.disabled ? {} : { prenom: form.elements.prenom.value.trim(), nom: form.elements.nom.value.trim() }),
         niveau: testLevel, sujet: testSubject.id,
         competences: assessment(attempt.answers).skills.map(skill => [skill.correct, skill.count])})
     });
+    if (response.status === 422) {
+      identity.hidden = false;
+      identity.disabled = false;
+      status.textContent = "Indique ton prénom et ton nom, puis envoie ton bilan.";
+      form.elements.prenom.focus();
+      return;
+    }
     if (response.status !== 204) {
       status.textContent = [400, 403].includes(response.status) ? "Vérifie ton code personnel puis réessaie." : "Envoi non confirmé. Tu peux réessayer.";
       return;
     }
     attempt.sent = true;
     save();
-    form.elements.code.value = "";
+    form.reset();
+    identity.hidden = true;
+    identity.disabled = true;
     status.textContent = "Ton bilan a été reçu par l’équipe.";
   } catch {
     status.textContent = "Envoi non confirmé. Vérifie ta connexion puis réessaie.";
