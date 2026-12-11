@@ -511,7 +511,8 @@ const matchingPractice = (level, skill) => {
   return examples[skill];
 };
 
-function transmission(attempt) {
+const suiviPilote = new URLSearchParams(location.search).get("suivi") === "pilote";
+function transmissionClassique(attempt) {
   if (!window.BILANS_URL) return "";
   return `<section class="sheet"><h2>Partager mon bilan avec l’atelier</h2>
     ${attempt.sent ? "<p>Ton bilan a été reçu par l’équipe.</p>" : `<form id="transmettre-bilan">
@@ -524,7 +525,7 @@ function transmission(attempt) {
 
 document.addEventListener("submit", async event => {
   const form = event.target;
-  if (form.id !== "transmettre-bilan") return;
+  if (suiviPilote || form.id !== "transmettre-bilan") return;
   event.preventDefault();
   const attempt = testAttempt();
   if (!attempt?.finished || attempt.sent) return;
@@ -550,6 +551,90 @@ document.addEventListener("submit", async event => {
     save();
     form.elements.code.value = "";
     status.textContent = "Ton bilan a été reçu par l’équipe.";
+  } catch {
+    status.textContent = "Envoi non confirmé. Vérifie ta connexion puis réessaie.";
+  } finally {
+    button.disabled = Boolean(attempt.sent);
+  }
+});
+
+function transmission(attempt) {
+  if (!suiviPilote) return transmissionClassique(attempt);
+  if (!window.BILANS_URL) return "";
+  let savedCode = "";
+  try { savedCode = localStorage.getItem("oepre-code-suivi") ?? ""; } catch {}
+  return `<section class="sheet"><h2>Partager mon bilan avec l’atelier</h2>
+    ${attempt.sent ? `<p>Ton bilan a été reçu par l’équipe.</p>${attempt.trackingCode ? `<p>Ton code de suivi : <strong>${html(attempt.trackingCode)}</strong></p>` : ""}` : `<form id="transmettre-bilan">
+      <p>Pour suivre ta progression, l’équipe recevra ton prénom, ton nom, ton niveau, le numéro du sujet et tes scores par compétence. Tu peux aussi garder ton bilan sur ce téléphone.</p>
+      <label for="code-atelier">Code de l’atelier ou code de suivi</label>
+      <input id="code-atelier" name="code" value="${html(savedCode)}" required maxlength="13" minlength="8" autocapitalize="none" spellcheck="false">
+      <fieldset id="identite-atelier" hidden disabled>
+        <legend>Pour suivre tes progrès, indique ton prénom et ton nom.</legend>
+        <label for="prenom-atelier">Prénom</label>
+        <input id="prenom-atelier" name="prenom" autocomplete="given-name" maxlength="80" required>
+        <label for="nom-atelier">Nom</label>
+        <input id="nom-atelier" name="nom" autocomplete="family-name" maxlength="80" required>
+      </fieldset>
+      <button type="submit">Envoyer mon bilan à l’atelier</button>
+      <p role="status"></p></form>`}</section>`;
+}
+
+document.addEventListener("submit", async event => {
+  const form = event.target;
+  if (!suiviPilote || form.id !== "transmettre-bilan") return;
+  event.preventDefault();
+  const attempt = testAttempt();
+  if (!attempt?.finished || attempt.sent) return;
+  const button = form.querySelector("button");
+  const status = form.querySelector('[role="status"]');
+  button.disabled = true;
+  status.textContent = "Envoi en cours…";
+  try {
+    attempt.receiptId ??= crypto.randomUUID();
+    save();
+    const identity = form.querySelector("#identite-atelier");
+    const entered = form.elements.code.value.trim().replace(/-/g, "");
+    const joining = /^[a-z0-9]{8}$/i.test(entered);
+    if (joining && identity.disabled) {
+      identity.hidden = false;
+      identity.disabled = false;
+      form.elements.prenom.focus();
+      status.textContent = "Indique ton prénom et ton nom, puis envoie ton bilan.";
+      return;
+    }
+    if (joining) {
+      attempt.pendingCode ??= Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, "0")).join("");
+      save();
+    }
+    const response = await fetch(window.BILANS_URL + "/identifie", {
+      method: "POST", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(15000),
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({code: (joining ? attempt.pendingCode : entered.toLowerCase()), ...(joining ? {atelier: entered.toUpperCase()} : {}), tentative: attempt.receiptId,
+        ...(identity.disabled ? {} : { prenom: form.elements.prenom.value.trim(), nom: form.elements.nom.value.trim() }),
+        niveau: testLevel, sujet: testSubject.id,
+        competences: assessment(attempt.answers).skills.map(skill => [skill.correct, skill.count])})
+    });
+    if (response.status === 422) {
+      identity.hidden = false;
+      identity.disabled = false;
+      status.textContent = "Indique ton prénom et ton nom, puis envoie ton bilan.";
+      form.elements.prenom.focus();
+      return;
+    }
+    if (response.status !== 204) {
+      status.textContent = [400, 403].includes(response.status) ? "Vérifie ton code personnel puis réessaie." : "Envoi non confirmé. Tu peux réessayer.";
+      return;
+    }
+    attempt.sent = true;
+    if (joining) {
+      attempt.trackingCode = attempt.pendingCode;
+      try { localStorage.setItem("oepre-code-suivi", attempt.trackingCode); } catch {}
+    }
+    save();
+    form.reset();
+    identity.hidden = true;
+    identity.disabled = true;
+    status.textContent = joining ? "Ton bilan a été reçu. Garde ton code de suivi : " + attempt.trackingCode : "Ton bilan a été reçu par l’équipe.";
   } catch {
     status.textContent = "Envoi non confirmé. Vérifie ta connexion puis réessaie.";
   } finally {
