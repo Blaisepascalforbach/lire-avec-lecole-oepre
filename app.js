@@ -622,7 +622,7 @@ document.addEventListener("submit", async event => {
       return;
     }
     if (response.status !== 204) {
-      status.textContent = [400, 403].includes(response.status) ? "Vérifie ton code personnel puis réessaie." : "Envoi non confirmé. Tu peux réessayer.";
+      status.textContent = response.status === 403 ? "Le serveur a refusé l’envoi (403). Demande à l’équipe de vérifier l’accès à l’atelier." : response.status === 400 ? "Le serveur a refusé le format du bilan (400). Signale ce message à l’équipe." : "Envoi non confirmé (" + response.status + "). Tu peux réessayer.";
       return;
     }
     attempt.sent = true;
