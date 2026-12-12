@@ -518,8 +518,10 @@ function transmission(attempt) {
   return `<section class="sheet"><h2>Partager mon bilan avec l’atelier</h2>
     ${attempt.sent ? `<p>Ton bilan a été reçu par l’équipe.</p>${attempt.trackingCode ? `<p>Ton code de suivi : <strong>${html(attempt.trackingCode)}</strong></p>` : ""}` : `<form id="transmettre-bilan">
       <p>Pour suivre ta progression, l’équipe recevra ton prénom, ton nom, ton niveau, le numéro du sujet et tes scores par compétence. Tu peux aussi garder ton bilan sur ce téléphone.</p>
+      <p>Pour un premier envoi, saisis le code de l’atelier et ton prénom et ton nom. Si tu as déjà un code de suivi, utilise-le pour garder tes bilans ensemble.</p>
       <label for="code-atelier">Code de l’atelier ou code de suivi</label>
       <input id="code-atelier" name="code" value="${html(savedCode)}" required maxlength="13" minlength="8" autocapitalize="none" spellcheck="false">
+      ${savedCode ? `<button type="button" id="autre-participant">Envoyer pour une autre personne</button>` : ""}
       <fieldset id="identite-atelier" hidden disabled>
         <legend>Pour suivre tes progrès, indique ton prénom et ton nom.</legend>
         <label for="prenom-atelier">Prénom</label>
@@ -531,13 +533,38 @@ function transmission(attempt) {
       <p role="status"></p></form>`}</section>`;
 }
 
+function afficherIdentite(form, visible) {
+  const identity = form.querySelector("#identite-atelier");
+  identity.hidden = !visible;
+  identity.disabled = !visible;
+}
+
+document.addEventListener("input", event => {
+  if (event.target.id !== "code-atelier") return;
+  const code = event.target.value.trim().replace(/-/g, "");
+  afficherIdentite(event.target.form, /^[a-z0-9]{8}$/i.test(code));
+});
+
+document.addEventListener("click", event => {
+  const button = event.target.closest("#autre-participant");
+  if (!button) return;
+  const form = button.form;
+  if (form.querySelector('button[type="submit"]').disabled) return;
+  form.elements.code.value = "";
+  form.elements.prenom.value = "";
+  form.elements.nom.value = "";
+  afficherIdentite(form, true);
+  form.querySelector('[role="status"]').textContent = "Saisis le code de l’atelier, puis le prénom et le nom de la personne.";
+  form.elements.code.focus();
+});
+
 document.addEventListener("submit", async event => {
   const form = event.target;
   if (form.id !== "transmettre-bilan") return;
   event.preventDefault();
   const attempt = testAttempt();
   if (!attempt?.finished || attempt.sent) return;
-  const button = form.querySelector("button");
+  const button = form.querySelector('button[type="submit"]');
   const status = form.querySelector('[role="status"]');
   button.disabled = true;
   status.textContent = "Envoi en cours…";
