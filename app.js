@@ -1026,7 +1026,8 @@ document.addEventListener("click", event => {
       progress.subjectTests[testLevel] ??= {};
       progress.subjectTests[testLevel][testSubject.id] ??= { format: CURRENT_TEST_FORMAT, current: 0, answers: {}, finished: false };
       save();
-      return go(testRoute("texte-test", testAttempt().current));
+      const current = testAttempt().current;
+      return go(testRoute(current === 0 ? "texte-test" : "evaluation", current));
     case "next-test": {
       const attempt = testAttempt();
       if (!answerComplete(testItems[index].question, attempt.answers[index])) return;
@@ -1038,7 +1039,7 @@ document.addEventListener("click", event => {
       }
       attempt.current = Math.max(attempt.current, next);
       save();
-      return go(testRoute(testItems[next].index === 0 ? "texte-test" : "evaluation", next));
+      return go(testRoute("evaluation", next));
     }
     case "next-practice": {
       const state = progress.training[id];
