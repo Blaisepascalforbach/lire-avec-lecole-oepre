@@ -50,20 +50,10 @@ async function dashboard(request, env) {
     return new Response("Connexion formateur requise.", {status: 401, headers});
   }
 
-  const query = (new URL(request.url).searchParams.get("q") ?? "").trim().slice(0, 100);
   const {results} = await env.DB.prepare(
-    "SELECT i.parent, i.prenom, i.nom, b.niveau, b.sujet, b.competences, b.recu " +
-    "FROM identites i JOIN bilans b ON b.parent=i.parent ORDER BY i.nom, i.prenom, b.recu DESC"
+    "SELECT i.prenom, i.nom, b.niveau, b.sujet, b.competences, b.recu " +
+    "FROM bilans b JOIN identites i ON i.parent=b.parent ORDER BY b.recu DESC, b.tentative DESC"
   ).all();
-  const people = new Map();
-  const search = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-  const terms = search(query).split(/\s+/).filter(Boolean);
-  for (const row of results) {
-    const name = row.prenom + " " + row.nom;
-    if (!terms.every(term => search(name).includes(term))) continue;
-    if (!people.has(row.parent)) people.set(row.parent, {name, rows: []});
-    people.get(row.parent).rows.push(row);
-  }
   const date = new Intl.DateTimeFormat("fr-FR", {
     dateStyle: "short", timeStyle: "short", timeZone: "Europe/Paris"
   });
@@ -71,27 +61,23 @@ async function dashboard(request, env) {
     const scores = JSON.parse(row.competences);
     const total = scores.reduce(([points, max], [p, m]) => [points + p, max + m], [0, 0]);
     const received = new Date(row.recu.replace(" ", "T") + "Z");
-    return `<tr><td>${date.format(received)}</td><td>${escapeHtml(row.niveau)}</td><td>${escapeHtml(row.sujet)}</td>
+    return `<tr><td>${escapeHtml(row.prenom + " " + row.nom)}</td><td>${date.format(received)}</td><td>${escapeHtml(row.niveau)}</td><td>${escapeHtml(row.sujet)}</td>
       <td>${total.join("/")}</td>${scores.map(pair => `<td>${escapeHtml(pair.join("/"))}</td>`).join("")}</tr>`;
   }).join("");
-  const sections = Array.from(people.values(), person => `
-    <details ${people.size === 1 ? "open" : ""}><summary>${escapeHtml(person.name)} · ${person.rows.length} bilan(s)</summary>
-    <div class="scroll"><table><thead><tr><th>Reçu le</th><th>Niveau</th><th>Sujet</th><th>Total</th>
+  const table = results.length ? `
+    <div class="scroll"><table><thead><tr><th>Participant</th><th>Reçu le</th><th>Niveau</th><th>Sujet</th><th>Total</th>
     <th>Compétence 1</th><th>Compétence 2</th><th>Compétence 3</th><th>Compétence 4</th></tr></thead>
-    <tbody>${resultRows(person.rows)}</tbody></table></div></details>`).join("");
+    <tbody>${resultRows(results)}</tbody></table></div>` : "<p>Aucun bilan reçu.</p>";
   return new Response(`<!doctype html><html lang="fr"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60">
     <title>Bilans DELF de l’atelier</title>
     <style>body{font:1rem/1.5 system-ui,sans-serif;background:#f6f7f2;color:#173b31;margin:1.5rem}
-    main{max-width:65rem;margin:auto}form,details{background:#fff;padding:1rem;margin:1rem 0;border-radius:.75rem}
-    input,button{font:inherit;padding:.45rem;margin:.25rem}summary{cursor:pointer;font-weight:650}
+    main{max-width:74rem;margin:auto}table{background:#fff}
     .scroll{overflow:auto}table{border-collapse:collapse;width:100%;margin-top:.75rem}
     th,td{text-align:left;padding:.55rem;border-bottom:1px solid #ddd;white-space:nowrap}</style></head>
     <body><main><h1>Bilans DELF de l’atelier</h1>
-    <form><label for="q">Prénom ou nom</label><input id="q" name="q" type="search" value="${escapeHtml(query)}">
-    <button>Rechercher</button> <a href="/formateurs">Tous les bilans</a></form>
-    <p>${people.size} participant(s). La page s’actualise chaque minute.</p>
-    ${sections || "<p>Aucun bilan trouvé.</p>"}</main></body></html>`, {headers});
+    <p>${results.length} bilan(s) reçu(s). Le tableau s’actualise chaque minute.</p>
+    ${table}</main></body></html>`, {headers});
 }
 
 export default {
